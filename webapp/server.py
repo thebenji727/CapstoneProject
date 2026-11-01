@@ -7,6 +7,7 @@ artifacts/team_recs.py. No extra Python packages required.
   cd artifacts/webapp
   python3 server.py
   # open http://127.0.0.1:8765
+  # on the same Wi-Fi, also reachable at http://<your-LAN-IP>:8765
 """
 
 from __future__ import annotations
@@ -985,9 +986,10 @@ class Handler(SimpleHTTPRequestHandler):
 
 def main() -> None:
     threading.Thread(target=_refresh_loop, daemon=True).start()
-    host, port = "127.0.0.1", 8765
+    host, port = "0.0.0.0", 8765
     httpd = ThreadingHTTPServer((host, port), Handler)
-    print(f"Champions VGC teambuilder  →  http://{host}:{port}")
+    print(f"Champions VGC teambuilder  →  http://127.0.0.1:{port}")
+    print(f"Same Wi-Fi devices can use http://<this-machine-LAN-IP>:{port}")
     print("Loading Limitless cups + 2026 Worlds lists in the background…")
     try:
         httpd.serve_forever()
