@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import datetime
 import inspect
+import os
 import time
 import io
 import json
@@ -986,10 +987,11 @@ class Handler(SimpleHTTPRequestHandler):
 
 def main() -> None:
     threading.Thread(target=_refresh_loop, daemon=True).start()
-    host, port = "0.0.0.0", 8765
+    host = "0.0.0.0"
+    port = int(os.environ.get("PORT", "8765"))
     httpd = ThreadingHTTPServer((host, port), Handler)
     print(f"Champions VGC teambuilder  →  http://127.0.0.1:{port}")
-    print(f"Same Wi-Fi devices can use http://<this-machine-LAN-IP>:{port}")
+    print(f"Listening on {host}:{port} (set PORT for hosts like Render)")
     print("Loading Limitless cups + 2026 Worlds lists in the background…")
     try:
         httpd.serve_forever()

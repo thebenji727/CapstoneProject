@@ -1,0 +1,3 @@
+# Core server is stdlib only.
+# Pillow is required for the roster screenshot scan feature.
+pillow>=10.0
