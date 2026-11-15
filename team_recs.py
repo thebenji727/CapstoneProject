@@ -1114,6 +1114,16 @@ def _merge_detail(*blobs: dict | None) -> dict:
     return merged
 
 
+def _prefer_official_abilities(detail: dict, official: dict | None) -> dict:
+    """Pikalytics ranked data often lists Trace (and other copied abilities) on mons that cannot have them.
+    Prefer the official Champions ability list when it exists."""
+    if not detail or not official or not official.get("abilities"):
+        return detail
+    out = dict(detail)
+    out["abilities"] = official["abilities"]
+    return out
+
+
 _TERRAIN_SEEDS = {
     "grassy seed": "grassy",
     "psychic seed": "psychic",
@@ -1435,7 +1445,8 @@ def _detail_for_one(name: str) -> dict:
     official_base = (
         _detail_from_official(stripped) if stripped != name else None
     )
-    return _merge_detail(ranked, tours, prev, base, official, official_base)
+    merged = _merge_detail(ranked, tours, prev, base, official, official_base)
+    return _prefer_official_abilities(merged, official or official_base)
 
 
 def load_details(names: Iterable[str]) -> dict[str, dict]:
