@@ -840,24 +840,31 @@ def _recommend(payload: dict) -> dict:
         "paste": built.as_paste(),
         "slots": slots_out,
     }
-    threats = []
+    threats = {"meta": [], "counters": []}
     try:
-        for row in recs.threats_for_team(
+        raw = recs.threats_for_team(
             corpus,
             [s.species for s in built.slots] or canonical,
             top_n=6,
-        ):
-            threats.append(
+        )
+        def pack(rows):
+            return [
                 {
                     "pokemon": row["pokemon"],
+                    "kind": row.get("kind") or "",
                     "reason": row["reason"],
                     "usage_pct": round(row.get("usage_pct") or 0.0, 1),
                     "games": int(row.get("games") or 0),
                     "vs": row.get("vs") or [],
                 }
-            )
+                for row in rows
+            ]
+        if isinstance(raw, dict):
+            threats = {"meta": pack(raw.get("meta") or []), "counters": pack(raw.get("counters") or [])}
+        else:
+            threats = {"meta": [], "counters": pack(raw)}
     except Exception:
-        threats = []
+        threats = {"meta": [], "counters": []}
     return {
         "ok": True,
         "resolved": resolved,

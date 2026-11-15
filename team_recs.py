@@ -1716,8 +1716,13 @@ def threats_for_team(
     names: Iterable[str],
     *,
     top_n: int = 6,
-) -> list[dict]:
-    """High-usage format mons that Pikalytics marks as poor matchups for this Bring-6."""
+) -> dict[str, list[dict]]:
+    """High-usage format staples, then direct counters for this Bring-6.
+
+    Meta comes first: the Pokémon you should expect because they are common
+    right now. Counters come second: recorded poor matchups that are not
+    already covered by that meta list.
+    """
     resolved = [corpus.resolve(n).canonical for n in names if n]
     resolved = [n for n in resolved if n]
     blocked = {_norm(n) for n in resolved}
@@ -1757,20 +1762,50 @@ def threats_for_team(
             if mon not in bucket["vs"]:
                 bucket["vs"].append(mon)
 
-    rows = []
-    for name, bucket in bag.items():
-        score = bucket["pressure"] * (1.0 + 8.0 * bucket["usage"])
-        vs = bucket["vs"][:2]
+    def blocked_name(name: str) -> bool:
+        return _norm(name) in blocked or _species_clause_key(name) in blocked_fam
+
+    meta: list[dict] = []
+    meta_keys: set[str] = set()
+    for key, weight in sorted(corpus._weight.items(), key=lambda kv: -kv[1]):
+        name = corpus._by_key.get(key, key)
+        if blocked_name(name) or _norm(name) in meta_keys:
+            continue
+        usage = weight / all_w
+        bucket = bag.get(name) or {}
+        vs = (bucket.get("vs") or [])[:2]
+        reason = f"High format usage ({100.0 * usage:.1f}%)"
         if vs:
-            reason = "Poor recorded matchup for " + " and ".join(vs)
-        else:
-            reason = "Common in the current format"
-        if bucket["usage"] >= 0.04:
-            reason += " · high format usage"
-        rows.append(
+            reason += " · also a poor matchup for " + " and ".join(vs)
+        meta.append(
             {
                 "pokemon": name,
-                "score": score,
+                "kind": "meta",
+                "score": usage,
+                "games": float(bucket.get("games") or 0.0),
+                "usage": usage,
+                "usage_pct": 100.0 * usage,
+                "vs": vs,
+                "reason": reason,
+            }
+        )
+        meta_keys.add(_norm(name))
+        if len(meta) >= top_n:
+            break
+
+    counters: list[dict] = []
+    for name, bucket in bag.items():
+        if blocked_name(name) or _norm(name) in meta_keys:
+            continue
+        vs = bucket["vs"][:2]
+        reason = "Direct counter"
+        if vs:
+            reason += " — poor recorded matchup for " + " and ".join(vs)
+        counters.append(
+            {
+                "pokemon": name,
+                "kind": "counter",
+                "score": bucket["pressure"],
                 "games": bucket["games"],
                 "usage": bucket["usage"],
                 "usage_pct": 100.0 * bucket["usage"],
@@ -1778,33 +1813,8 @@ def threats_for_team(
                 "reason": reason,
             }
         )
-    rows.sort(key=lambda r: (-r["score"], -r["usage"], r["pokemon"]))
-
-    if len(rows) < top_n:
-        have = {_norm(r["pokemon"]) for r in rows}
-        extras = sorted(corpus._weight.items(), key=lambda kv: -kv[1])
-        for key, w in extras:
-            name = corpus._by_key.get(key, key)
-            if _norm(name) in blocked or _species_clause_key(name) in blocked_fam:
-                continue
-            if _norm(name) in have:
-                continue
-            usage = w / all_w
-            rows.append(
-                {
-                    "pokemon": name,
-                    "score": usage,
-                    "games": 0.0,
-                    "usage": usage,
-                    "usage_pct": 100.0 * usage,
-                    "vs": [],
-                    "reason": "Common in the current format",
-                }
-            )
-            have.add(_norm(name))
-            if len(rows) >= top_n:
-                break
-    return rows[:top_n]
+    counters.sort(key=lambda r: (-r["score"], -r["usage"], r["pokemon"]))
+    return {"meta": meta, "counters": counters[:top_n]}
 
 
 def official_doubles(name: str, season: str = "Current") -> dict:

@@ -369,26 +369,34 @@ function render(data) {
     threatBox = document.createElement("section");
     threatBox.id = "threats";
     threatBox.innerHTML = `<h2 class="subheader">Threats to respect</h2>
-      <p class="hint">Common M-C Pokémon that usage data marks as poor matchups for this Bring-6. Not a damage calc.</p>
-      <div id="threatList" class="grid chips"></div>`;
+      <p class="hint">High-usage Pokémon to prepare for, then direct counters from recorded matchups. Not a damage calc.</p>
+      <h3 class="threat-head">High usage in the format</h3>
+      <div id="threatMeta" class="grid chips"></div>
+      <h3 class="threat-head">Direct counters</h3>
+      <div id="threatCounters" class="grid chips"></div>`;
     const teamBox = $("team");
     teamBox.parentNode.insertBefore(threatBox, teamBox);
   }
-  const threatList = $("threatList");
-  const threats = data.threats || [];
-  if (threatList) {
-    threatList.innerHTML = threats.length
-      ? threats
-          .map((t) => `<div class="chip">
+  const raw = data.threats || {};
+  const groups = Array.isArray(raw)
+    ? { meta: [], counters: raw }
+    : { meta: raw.meta || [], counters: raw.counters || [] };
+  function threatCards(rows) {
+    if (!rows.length) return `<p class="hint">None for this team.</p>`;
+    return rows
+      .map((t) => `<div class="chip">
         <div class="art-wrap">${imgTag(t.pokemon, "poke", "sprite sm")}</div>
         <div class="body">
           <div class="name">${esc(t.pokemon)}</div>
-          <div class="meta">${esc(t.reason)}</div>
+          <div class="meta">${esc(t.reason)}${t.usage_pct ? " · " + t.usage_pct + "% usage" : ""}</div>
         </div>
       </div>`)
-          .join("")
-      : `<p class="hint">No threat slice yet — restart the server so /api/recommend includes threats.</p>`;
+      .join("");
   }
+  const metaBox = $("threatMeta");
+  const counterBox = $("threatCounters");
+  if (metaBox) metaBox.innerHTML = threatCards(groups.meta);
+  if (counterBox) counterBox.innerHTML = threatCards(groups.counters);
   threatBox.hidden = false;
 }
 

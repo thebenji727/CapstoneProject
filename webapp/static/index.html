@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Champions VGC Team Checker</title>
-  <link rel="stylesheet" href="/style.css?v=rosterchips" />
+  <link rel="stylesheet" href="/style.css?v=threats2" />
 </head>
 <body>
   <main class="page">
@@ -125,8 +125,11 @@
 
     <section id="threats" hidden>
       <h2 class="subheader">Threats to respect</h2>
-      <p class="hint">Common M-C Pokémon that usage data marks as poor matchups for this Bring-6. Not a damage calc.</p>
-      <div id="threatList" class="grid chips"></div>
+      <p class="hint">High-usage Pokémon to prepare for, then direct counters from recorded matchups. Not a damage calc.</p>
+      <h3 class="threat-head">High usage in the format</h3>
+      <div id="threatMeta" class="grid chips"></div>
+      <h3 class="threat-head">Direct counters</h3>
+      <div id="threatCounters" class="grid chips"></div>
     </section>
 
     <section id="team" hidden>
@@ -141,6 +144,6 @@
       </div>
     </section>
   </main>
-  <script src="/app.js?v=memory4"></script>
+  <script src="/app.js?v=threats2"></script>
 </body>
 </html>

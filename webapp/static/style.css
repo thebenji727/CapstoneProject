@@ -437,6 +437,12 @@ button.partner {
 
 .why-list .name { margin-bottom: 2px; }
 
+.threat-head {
+  margin: 16px 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
 section { margin-top: 22px; }
 
 @media (max-width: 1100px) {
