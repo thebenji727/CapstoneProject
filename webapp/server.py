@@ -239,7 +239,7 @@ def _load(*, refresh: bool = False) -> None:
         corpus, pastes = recs.load_teambuilder_data(
             include_worlds=True,
             include_official_season=False,
-            include_official_mc=True,
+            include_official_md=True,
             include_limitless=True,
             include_usage=True,
             include_sample_pastes=True,
@@ -906,7 +906,7 @@ class Handler(SimpleHTTPRequestHandler):
                         "weight": STATE["weight"],
                         "pokemon": len(STATE["names"]),
                         "format": recs.FORMAT_RANKED,
-                        "format_label": "Regulation M-C",
+                        "format_label": "Regulation M-D",
                         "updated": STATE.get("updated"),
                     },
                 )

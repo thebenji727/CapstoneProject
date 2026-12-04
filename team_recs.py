@@ -30,8 +30,8 @@ from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
 
-FORMAT_RANKED = "gen9championsvgc2026regmc"
-FORMAT_RANKED_PREV = "battledataregmbs3"
+FORMAT_RANKED = "gen9championsvgc2026regmd"
+FORMAT_RANKED_PREV = "gen9championsvgc2026regmc"
 FORMAT_TOURS = "championstournaments"
 DEFAULT_MONTH = "2026-05"
 DEFAULT_CUTOFF = 1760
@@ -40,20 +40,20 @@ OFFICIAL = "https://championsbattledata.com"
 POKEDATA = "https://www.pokedata.ovh"
 WORLDS_2026_ID = "0000191"
 BALTIMORE_2027_ID = "0000192"  # first official Reg M-C Regional (19–20 Sep 2026)
-REG_MC_START = "2026-09-09"
+REG_MD_START = "2026-12-02"
 UA = "ChampionsVGCTeamRecs/0.4 (+personal teambuilding tool)"
 CACHE_DIR = Path(__file__).resolve().parent / "data" / "cache"
 WORLDS_SNAPSHOT = "worlds_2026_masters.json"
-USAGE_SNAPSHOT = "pika_usage_regmc.json"
-LIMITLESS_SNAPSHOT = "limitless_regmc.json"
+USAGE_SNAPSHOT = "pika_usage_regmd.json"
+LIMITLESS_SNAPSHOT = "limitless_regmd.json"
 OFFICIAL_SEASON_SNAPSHOT = "official_season_2026.json"
-OFFICIAL_MC_SNAPSHOT = "official_mc_2027.json"
+OFFICIAL_MD_SNAPSHOT = "official_md_2027.json"
 
 # Members below this many weighted teams are "off-meta" for voting.
 CACHE_MAX_AGE_HOURS = 12.0
-SUPPORT_FLOOR = 25.0
+SUPPORT_FLOOR = 8.0  # lowered for early Reg M-D (day 1–2 sample is thin)
 # Dampen lift from 1-team coincidences: n / (n + this).
-LIFT_PRIOR = 8.0
+LIFT_PRIOR = 4.0
 
 
 # ---------------------------------------------------------------------------
@@ -1902,15 +1902,16 @@ def _pokedata_species(name: str, item: str | None = None) -> str:
     return species
 
 
-def _is_reg_mc_event(label: str) -> bool:
-    """Keep Limitless cups that are explicitly Regulation M-C / Champions M-C."""
+def _is_reg_md_event(label: str) -> bool:
+    """Keep Limitless cups that are explicitly Regulation M-D / Champions M-D (or unlabelled current cups)."""
     text = label or ""
-    if re.search(r"reg(?:ulation)?\s*m-?[ab]\b|\bm-[ab]\b", text, re.I):
-        if not re.search(r"reg(?:ulation)?\s*m-?c\b|\bm-c\b", text, re.I):
+    # Explicit older regs are out
+    if re.search(r"reg(?:ulation)?\s*m-?[abc]\b|\bm-[abc]\b", text, re.I):
+        if not re.search(r"reg(?:ulation)?\s*m-?d\b|\bm-d\b|\bmd\b", text, re.I):
             return False
     return bool(
         re.search(
-            r"reg(?:ulation)?\s*m-?c\b|\bm-c\b|champions?\s+reg(?:ulation)?\s*m-?c",
+            r"reg(?:ulation)?\s*m-?d\b|\bm-d\b|\bmd\b|champions?\s+reg(?:ulation)?\s*m-?d|champions?-?md",
             text,
             re.I,
         )
@@ -2102,60 +2103,44 @@ def load_worlds(year: int = 2026, *, divisions: tuple[str, ...] = ("masters",)) 
     return cached if cached is not None else TeamCorpus()
 
 
-def load_official_mc_events(
+def load_official_md_events(
     *,
-    min_decklists: int = 40,
-    divisions: tuple[str, ...] = ("masters",),
+    min_decklists: int = 1,
+    max_events: int = 12,
 ) -> TeamCorpus:
-    """Official Play! events on Regulation M-C (2027 circuit onward).
+    """Official Play! events on Regulation M-D (from 2 Dec 2026).
 
-    Worlds 2026 is M-B and is loaded separately at reduced weight.
-    Baltimore 2027 (`0000192`) is the first M-C Regional and is included here
-    at full official weight.
+    Early in the regulation there may be none; the loader is safe to call.
     """
-    cached = load_fresh_snapshot(OFFICIAL_MC_SNAPSHOT)
+    cached = load_fresh_snapshot(OFFICIAL_MD_SNAPSHOT)
     if cached is not None:
         return cached
-    seen: set[str] = set()
-    picked: list[dict] = []
-    for year in (2026, 2027):
-        for ev in list_official_events(year, min_decklists=min_decklists):
-            eid = str(ev.get("id") or "").zfill(7)
-            if not eid or eid in seen or eid == WORLDS_2026_ID:
+    try:
+        events = list_official_events(year=None, min_decklists=min_decklists)
+        corpus = TeamCorpus()
+        for ev in events:
+            start = ev.get("start") or ""
+            if start and start < REG_MD_START:
                 continue
-            start = str(ev.get("start") or "")
-            if start and start < REG_MC_START:
+            if not _is_reg_md_event(ev.get("name") or ""):
+                # Also keep anything after the start date that isn't explicitly an older reg
+                if re.search(r"reg(?:ulation)?\s*m-?[abc]\b|\bm-[abc]\b", ev.get("name") or "", re.I):
+                    continue
+            try:
+                corpus.extend(load_official_event(ev["id"]).teams)
+            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError, TypeError, ValueError):
                 continue
-            if ev.get("kind") not in ("worlds", "international", "special", "regional"):
-                continue
-            seen.add(eid)
-            picked.append(ev)
-    if BALTIMORE_2027_ID not in seen:
-        picked.insert(
-            0,
-            {
-                "id": BALTIMORE_2027_ID,
-                "name": "2027 Baltimore Pokémon VGC Regional Championships",
-                "kind": "regional",
-                "start": "2026-09-18",
-            },
-        )
-
-    corpus = TeamCorpus()
-    for ev in picked:
-        try:
-            bag = load_official_event(str(ev["id"]), divisions=divisions)
-        except Exception:
-            continue
-        corpus.extend(bag.teams)
-    if corpus.teams:
-        try:
-            snapshot_corpus(corpus, OFFICIAL_MC_SNAPSHOT, source="pokedata:official-mc")
-        except OSError:
-            pass
+            if len(corpus.teams) >= max_events * 40:
+                break
+        if corpus.teams:
+            try:
+                snapshot_corpus(corpus, OFFICIAL_MD_SNAPSHOT, source="pokedata:official-md")
+            except OSError:
+                pass
         return corpus
-    cached = load_snapshot(OFFICIAL_MC_SNAPSHOT)
-    return cached if cached is not None else corpus
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+        cached = load_snapshot(OFFICIAL_MD_SNAPSHOT)
+        return cached if cached is not None else TeamCorpus()
 
 
 def load_official_season(
@@ -2265,7 +2250,7 @@ def load_recent_limitless(
             break
     if corpus.teams:
         try:
-            snapshot_corpus(corpus, LIMITLESS_SNAPSHOT, source="pikalytics:limitless:regmc")
+            snapshot_corpus(corpus, LIMITLESS_SNAPSHOT, source="pikalytics:limitless:regmd")
         except OSError:
             pass
         return corpus
@@ -2314,19 +2299,19 @@ def load_teambuilder_data(
     *,
     include_worlds: bool = True,
     include_official_season: bool = False,
-    include_official_mc: bool = True,
+    include_official_md: bool = True,
     include_limitless: bool = True,
     include_usage: bool = True,
     include_sample_pastes: bool = True,
 ) -> tuple[TeamCorpus, TeamCorpus]:
     """Composition corpus + paste corpus for `build_team` / `advise_core`.
 
-    Default path (Reg M-C):
-      - Pikalytics team-usage + sample pastes (live format)
-      - Limitless cups whose titles say Reg M-C
-      - Official Reg M-C Play! events (Baltimore 2027 Regional and later)
-      - Worlds 2026 snapshot, downweighted 0.35 (M-B lists, useful pastes)
-      - Pre-M-C 2026 ICs/Regionals OFF
+    Default path (Reg M-D):
+      - Pikalytics team-usage for gen9championsvgc2026regmd
+      - Sample pastes from the current format + championstournaments
+      - Limitless cups whose titles say Reg M-D / MD
+      - Official Reg M-D Play! events (none expected in the first days)
+      - Worlds 2026 Masters kept at reduced weight for set fill only
 
     Each live loader writes a normalized snapshot under data/cache/.
     A schema break or timeout falls back to that snapshot so the UI stays up.
@@ -2342,8 +2327,8 @@ def load_teambuilder_data(
                 jobs[pool.submit(load_sample_pastes, fmt)] = f"pastes:{fmt}"
         if include_worlds:
             jobs[pool.submit(load_worlds, 2026)] = "worlds"
-        if include_official_mc:
-            jobs[pool.submit(load_official_mc_events)] = "official_mc"
+        if include_official_md:
+            jobs[pool.submit(load_official_md_events)] = "official_md"
         if include_official_season:
             jobs[pool.submit(load_official_season, 2026)] = "official_season"
         if include_limitless:

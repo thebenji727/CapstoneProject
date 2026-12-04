@@ -148,7 +148,7 @@ async function waitForData() {
       const res = await fetch("/api/status");
       const data = await res.json();
       if (data.ready) {
-        statusEl.textContent = `${data.format_label || "Regulation M-C"} · ${data.teams} unique 6-mon teams · ${data.pokemon} Pokémon in corpus${data.updated ? " · meta " + data.updated : ""}`;
+        statusEl.textContent = `${data.format_label || "Regulation M-D"} · ${data.teams} unique 6-mon teams · ${data.pokemon} Pokémon in corpus${data.updated ? " · meta " + data.updated : ""}`;
         go.disabled = false;
         const poke = await (await fetch("/api/pokemon")).json();
         $("dex").innerHTML = (poke.names || [])
