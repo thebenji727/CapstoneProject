@@ -172,11 +172,6 @@ def _pct(value) -> str | None:
 
 
 REFRESH_SECONDS = 6 * 60 * 60
-STALE_SNAPSHOTS = (
-    "pika_usage_regmc.json",
-    "limitless_regmc.json",
-    "official_mc_2027.json",
-)
 
 
 def _cache_dir() -> Path:
@@ -184,8 +179,15 @@ def _cache_dir() -> Path:
 
 
 def _snapshot_paths() -> list[Path]:
+    """Snapshots that should be refreshed when the format changes or on forced refresh."""
     cache = _cache_dir()
-    return [cache / name for name in STALE_SNAPSHOTS]
+    # Use whatever the current format config says, falling back to known names.
+    names = [
+        getattr(recs, "USAGE_SNAPSHOT", "pika_usage_regmd.json"),
+        getattr(recs, "LIMITLESS_SNAPSHOT", "limitless_regmd.json"),
+        getattr(recs, "OFFICIAL_CURRENT_SNAPSHOT", "official_current.json"),
+    ]
+    return [cache / name for name in names]
 
 
 def _backup_snapshots() -> list[tuple[Path, Path]]:
@@ -239,7 +241,7 @@ def _load(*, refresh: bool = False) -> None:
         corpus, pastes = recs.load_teambuilder_data(
             include_worlds=True,
             include_official_season=False,
-            include_official_md=True,
+            include_official_current=True,
             include_limitless=True,
             include_usage=True,
             include_sample_pastes=True,
@@ -906,7 +908,7 @@ class Handler(SimpleHTTPRequestHandler):
                         "weight": STATE["weight"],
                         "pokemon": len(STATE["names"]),
                         "format": recs.FORMAT_RANKED,
-                        "format_label": "Regulation M-D",
+                        "format_label": recs.FORMAT_LABEL,
                         "updated": STATE.get("updated"),
                     },
                 )

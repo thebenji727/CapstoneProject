@@ -30,30 +30,33 @@ from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
 
-FORMAT_RANKED = "gen9championsvgc2026regmd"
+FORMAT_RANKED = "gen9championsvgc2026regmd"  # overwritten by detect_current_format()
 FORMAT_RANKED_PREV = "gen9championsvgc2026regmc"
 FORMAT_TOURS = "championstournaments"
+FORMAT_LABEL = "Regulation M-D"
 DEFAULT_MONTH = "2026-05"
 DEFAULT_CUTOFF = 1760
 PIKA = "https://www.pikalytics.com"
 OFFICIAL = "https://championsbattledata.com"
 POKEDATA = "https://www.pokedata.ovh"
 WORLDS_2026_ID = "0000191"
-BALTIMORE_2027_ID = "0000192"  # first official Reg M-C Regional (19–20 Sep 2026)
-REG_MD_START = "2026-12-02"
-UA = "ChampionsVGCTeamRecs/0.4 (+personal teambuilding tool)"
+UA = "ChampionsVGCTeamRecs/0.5 (+personal teambuilding tool)"
 CACHE_DIR = Path(__file__).resolve().parent / "data" / "cache"
+FORMAT_CONFIG = "format_config.json"
 WORLDS_SNAPSHOT = "worlds_2026_masters.json"
-USAGE_SNAPSHOT = "pika_usage_regmd.json"
+USAGE_SNAPSHOT = "pika_usage_regmd.json"  # overwritten by apply_format()
 LIMITLESS_SNAPSHOT = "limitless_regmd.json"
 OFFICIAL_SEASON_SNAPSHOT = "official_season_2026.json"
-OFFICIAL_MD_SNAPSHOT = "official_md_2027.json"
+OFFICIAL_CURRENT_SNAPSHOT = "official_current.json"
 
 # Members below this many weighted teams are "off-meta" for voting.
 CACHE_MAX_AGE_HOURS = 12.0
-SUPPORT_FLOOR = 8.0  # lowered for early Reg M-D (day 1–2 sample is thin)
+SUPPORT_FLOOR = 8.0  # early-regulation sample is thin
 # Dampen lift from 1-team coincidences: n / (n + this).
 LIFT_PRIOR = 4.0
+
+# Current regulation letter used by Limitless / official filters (e.g. "d")
+CURRENT_REG_LETTER = "d"
 
 
 # ---------------------------------------------------------------------------
@@ -81,7 +84,120 @@ def _http_json(url: str, *, timeout: int = 60) -> object:
         return json.load(resp)
 
 
+def _http_text(url: str, *, timeout: int = 20) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/plain,text/markdown,text/html"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
 def _cache_path(name: str) -> Path:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    return CACHE_DIR / name
+
+
+def _save_format_config(fmt: str, label: str, letter: str) -> None:
+    payload = {
+        "format": fmt,
+        "label": label,
+        "letter": letter,
+        "saved_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    _cache_path(FORMAT_CONFIG).write_text(json.dumps(payload), encoding="utf-8")
+
+
+def _load_format_config() -> dict | None:
+    path = _cache_path(FORMAT_CONFIG)
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _letter_from_format(fmt: str) -> str:
+    m = re.search(r"regm([a-z])\b", fmt or "", re.I)
+    return m.group(1).lower() if m else "d"
+
+
+def _label_from_format(fmt: str) -> str:
+    letter = _letter_from_format(fmt)
+    return f"Regulation M-{letter.upper()}"
+
+
+def _prev_format(fmt: str) -> str:
+    """Best-effort previous regulation for detail fallback (regmd → regmc)."""
+    m = re.search(r"(regm)([a-z])", fmt or "", re.I)
+    if not m:
+        return "gen9championsvgc2026regmc"
+    letter = m.group(2).lower()
+    if letter == "a":
+        return fmt
+    prev = chr(ord(letter) - 1)
+    return fmt[: m.start(2)] + prev + fmt[m.end(2) :]
+
+
+def apply_format(fmt: str, *, label: str | None = None) -> None:
+    """Set the active format and the snapshot / filter names that depend on it."""
+    global FORMAT_RANKED, FORMAT_RANKED_PREV, FORMAT_LABEL
+    global USAGE_SNAPSHOT, LIMITLESS_SNAPSHOT, CURRENT_REG_LETTER
+    letter = _letter_from_format(fmt)
+    FORMAT_RANKED = fmt
+    FORMAT_RANKED_PREV = _prev_format(fmt)
+    FORMAT_LABEL = label or _label_from_format(fmt)
+    USAGE_SNAPSHOT = f"pika_usage_{fmt}.json"
+    LIMITLESS_SNAPSHOT = f"limitless_{fmt}.json"
+    CURRENT_REG_LETTER = letter
+
+
+def detect_current_format(*, force: bool = False) -> str:
+    """Read Pikalytics' current default Champions VGC format from /ai.
+
+    Falls back to the last saved config, then to the hardcoded default.
+    """
+    global FORMAT_RANKED, FORMAT_LABEL
+    if not force:
+        saved = _load_format_config()
+        if saved and saved.get("format"):
+            apply_format(str(saved["format"]), label=saved.get("label"))
+            # Still try a live check; if it fails we already applied the saved one.
+            try:
+                live = _detect_live()
+                if live and live != FORMAT_RANKED:
+                    apply_format(live)
+                    _save_format_config(live, FORMAT_LABEL, CURRENT_REG_LETTER)
+                return FORMAT_RANKED
+            except Exception:
+                return FORMAT_RANKED
+
+    try:
+        live = _detect_live()
+        apply_format(live)
+        _save_format_config(live, FORMAT_LABEL, CURRENT_REG_LETTER)
+        return FORMAT_RANKED
+    except Exception:
+        saved = _load_format_config()
+        if saved and saved.get("format"):
+            apply_format(str(saved["format"]), label=saved.get("label"))
+            return FORMAT_RANKED
+        return FORMAT_RANKED
+
+
+def _detect_live() -> str:
+    """Pull the default format code from Pikalytics /ai (or /ai-sitemap.md as backup)."""
+    text = _http_text(f"{PIKA}/ai")
+    # "**Format Code**: `gen9championsvgc2026regmd`" or similar
+    m = re.search(
+        r"Format Code[`\s:]*`(gen9championsvgc\d+regm[a-z])`",
+        text,
+        re.I,
+    )
+    if m:
+        return m.group(1)
+    m = re.search(r"`(gen9championsvgc\d+regm[a-z])`", text)
+    if m:
+        return m.group(1)
+    raise ValueError("could not find current format code on Pikalytics /ai")
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     return CACHE_DIR / name
 
@@ -1902,16 +2018,23 @@ def _pokedata_species(name: str, item: str | None = None) -> str:
     return species
 
 
-def _is_reg_md_event(label: str) -> bool:
-    """Keep Limitless cups that are explicitly Regulation M-D / Champions M-D (or unlabelled current cups)."""
+def _is_current_reg_event(label: str) -> bool:
+    """Keep Limitless / official events that match the active regulation letter.
+
+    Cups that explicitly name an older letter are rejected. Cups that name
+    the current letter (or a generic 'Champions' with no letter) are kept.
+    """
     text = label or ""
-    # Explicit older regs are out
-    if re.search(r"reg(?:ulation)?\s*m-?[abc]\b|\bm-[abc]\b", text, re.I):
-        if not re.search(r"reg(?:ulation)?\s*m-?d\b|\bm-d\b|\bmd\b", text, re.I):
+    letter = CURRENT_REG_LETTER
+    # Explicit older letters are out
+    older = "".join(c for c in "abcde" if c != letter)
+    if older and re.search(rf"reg(?:ulation)?\s*m-?[{older}]\b|\bm-[{older}]\b", text, re.I):
+        if not re.search(rf"reg(?:ulation)?\s*m-?{letter}\b|\bm-{letter}\b|\bm{letter}\b", text, re.I):
             return False
     return bool(
         re.search(
-            r"reg(?:ulation)?\s*m-?d\b|\bm-d\b|\bmd\b|champions?\s+reg(?:ulation)?\s*m-?d|champions?-?md",
+            rf"reg(?:ulation)?\s*m-?{letter}\b|\bm-{letter}\b|\bm{letter}\b|"
+            rf"champions?\s+reg(?:ulation)?\s*m-?{letter}|champions?-?m{letter}",
             text,
             re.I,
         )
@@ -2103,29 +2226,25 @@ def load_worlds(year: int = 2026, *, divisions: tuple[str, ...] = ("masters",)) 
     return cached if cached is not None else TeamCorpus()
 
 
-def load_official_md_events(
+def load_official_current_events(
     *,
     min_decklists: int = 1,
     max_events: int = 12,
 ) -> TeamCorpus:
-    """Official Play! events on Regulation M-D (from 2 Dec 2026).
+    """Official Play! events whose name matches the active regulation letter.
 
-    Early in the regulation there may be none; the loader is safe to call.
+    Early in a new regulation there may be none; the loader is safe to call.
     """
-    cached = load_fresh_snapshot(OFFICIAL_MD_SNAPSHOT)
+    cached = load_fresh_snapshot(OFFICIAL_CURRENT_SNAPSHOT)
     if cached is not None:
         return cached
     try:
         events = list_official_events(year=None, min_decklists=min_decklists)
         corpus = TeamCorpus()
         for ev in events:
-            start = ev.get("start") or ""
-            if start and start < REG_MD_START:
+            name = ev.get("name") or ""
+            if not _is_current_reg_event(name):
                 continue
-            if not _is_reg_md_event(ev.get("name") or ""):
-                # Also keep anything after the start date that isn't explicitly an older reg
-                if re.search(r"reg(?:ulation)?\s*m-?[abc]\b|\bm-[abc]\b", ev.get("name") or "", re.I):
-                    continue
             try:
                 corpus.extend(load_official_event(ev["id"]).teams)
             except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError, TypeError, ValueError):
@@ -2134,12 +2253,12 @@ def load_official_md_events(
                 break
         if corpus.teams:
             try:
-                snapshot_corpus(corpus, OFFICIAL_MD_SNAPSHOT, source="pokedata:official-md")
+                snapshot_corpus(corpus, OFFICIAL_CURRENT_SNAPSHOT, source=f"pokedata:official-{CURRENT_REG_LETTER}")
             except OSError:
                 pass
         return corpus
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, KeyError, TypeError, ValueError):
-        cached = load_snapshot(OFFICIAL_MD_SNAPSHOT)
+        cached = load_snapshot(OFFICIAL_CURRENT_SNAPSHOT)
         return cached if cached is not None else TeamCorpus()
 
 
@@ -2236,7 +2355,7 @@ def load_recent_limitless(
         if int(ev.get("playerCount") or 0) < min_players:
             continue
         label = f"{ev.get('name') or ''} {ev.get('label') or ''} {ev.get('slug') or ''}"
-        if champions_only and not _is_reg_mc_event(label):
+        if champions_only and not _is_current_reg_event(label):
             continue
         slug = ev.get("slug")
         if not slug:
@@ -2299,18 +2418,19 @@ def load_teambuilder_data(
     *,
     include_worlds: bool = True,
     include_official_season: bool = False,
-    include_official_md: bool = True,
+    include_official_current: bool = True,
     include_limitless: bool = True,
     include_usage: bool = True,
     include_sample_pastes: bool = True,
 ) -> tuple[TeamCorpus, TeamCorpus]:
     """Composition corpus + paste corpus for `build_team` / `advise_core`.
 
-    Default path (Reg M-D):
-      - Pikalytics team-usage for gen9championsvgc2026regmd
+    Default path (auto-detected regulation):
+      - Detect current format from Pikalytics /ai (falls back to last saved)
+      - Pikalytics team-usage for that format
       - Sample pastes from the current format + championstournaments
-      - Limitless cups whose titles say Reg M-D / MD
-      - Official Reg M-D Play! events (none expected in the first days)
+      - Limitless cups whose titles match the current regulation letter
+      - Official Play! events matching the current letter (often none in the first days)
       - Worlds 2026 Masters kept at reduced weight for set fill only
 
     Each live loader writes a normalized snapshot under data/cache/.
@@ -2319,6 +2439,7 @@ def load_teambuilder_data(
     bags: list[TeamCorpus] = []
     pastes = TeamCorpus()
     jobs: dict = {}
+    detect_current_format()  # sets FORMAT_RANKED, snapshots, letter
     with ThreadPoolExecutor(max_workers=6) as pool:
         if include_usage:
             jobs[pool.submit(load_team_usage, FORMAT_RANKED)] = "usage"
@@ -2327,8 +2448,8 @@ def load_teambuilder_data(
                 jobs[pool.submit(load_sample_pastes, fmt)] = f"pastes:{fmt}"
         if include_worlds:
             jobs[pool.submit(load_worlds, 2026)] = "worlds"
-        if include_official_md:
-            jobs[pool.submit(load_official_md_events)] = "official_md"
+        if include_official_current:
+            jobs[pool.submit(load_official_current_events)] = "official_current"
         if include_official_season:
             jobs[pool.submit(load_official_season, 2026)] = "official_season"
         if include_limitless:
