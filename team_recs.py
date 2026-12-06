@@ -388,18 +388,30 @@ _FORME_TAIL = re.compile(
     r"|-dusk-mane|-dawn-wings|-duskmane|-dawnwings"
     r"|-crowned|-hero|-zero|-school"
     r"|-female|-male|-(?:f|m)"
+    r"|-curly|-droopy|-stretchy"  # Tatsugiri forms (all one species)
+    r"|-eternal"  # Eternal Flower Floette
     r")$",
     re.I,
 )
 
 
 def _species_clause_key(name: str) -> str:
-    """Venusaur / Venusaur-Mega / Mega Venusaur → one illegal-together key."""
+    """Venusaur / Venusaur-Mega / Mega Venusaur → one illegal-together key.
+
+    Also collapses Tatsugiri's Curly / Droopy / Stretchy forms (and their
+    Mega Evolutions) to a single species, whether the name is hyphenated
+    ("Tatsugiri-Droopy") or written as a display name ("Tatsugiri Droopy Form").
+    """
     k = _family_key(name)
+    # Normalize display names ("Tatsugiri Droopy Form") after space-stripping.
+    k = re.sub(r"(curly|droopy|stretchy)form$", r"\1", k, flags=re.I)
+    k = re.sub(r"form$", "", k, flags=re.I)
     prev = None
     while k and k != prev:
         prev = k
         k = _FORME_TAIL.sub("", k)
+        # Also strip unhyphenated form adjectives left after space removal.
+        k = re.sub(r"(curly|droopy|stretchy)$", "", k, flags=re.I)
     return k
 
 
