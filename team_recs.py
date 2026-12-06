@@ -940,7 +940,17 @@ class TeamCorpus:
                 }
             )
         rows.sort(key=lambda r: (-r["score"], -r["anchor_coverage"], r["pokemon"]))
-        return rows[:top_n]
+        # One card per species: keep the highest-scoring form (Tatsugiri
+        # Curly/Droopy/Stretchy and their Megas collapse to the top one).
+        collapsed: list[dict] = []
+        seen_fam: set[str] = set()
+        for row in rows:
+            fam = _species_clause_key(row["pokemon"])
+            if fam in seen_fam:
+                continue
+            seen_fam.add(fam)
+            collapsed.append(row)
+        return collapsed[:top_n]
 
     def recommend_sets_for_team(self, team_species: Iterable[str]) -> dict[str, SlotProfile]:
         resolved = self.resolve_team(team_species)

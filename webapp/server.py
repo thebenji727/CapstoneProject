@@ -134,6 +134,11 @@ def pokemon_types(name: str) -> list[str]:
 
     raw = name or ""
     keys = [_dex_key(raw)]
+    # "Tatsugiri Droopy Form" / "Tatsugiri-Droopy" → try the form key and the base.
+    no_form = re.sub(r"\s*form\s*$", "", raw, flags=re.I)
+    no_form = re.sub(r"-form$", "", no_form, flags=re.I)
+    if no_form != raw:
+        keys.append(_dex_key(no_form))
     stripped = re.sub(r"-mega(?:-[xyz])?$", "", raw, flags=re.I)
     stripped = re.sub(r"^mega\s+", "", stripped, flags=re.I)
     if stripped != raw:
@@ -141,6 +146,11 @@ def pokemon_types(name: str) -> list[str]:
     # Hisuian / Paldean leftovers: try the last hyphen chunk dropped.
     if "-" in raw:
         keys.append(_dex_key(raw.split("-")[0]))
+    # Base species after form adjectives (Curly / Droopy / Stretchy).
+    base = re.sub(r"[\s-]+(curly|droopy|stretchy)([\s-]+form)?$", "", raw, flags=re.I)
+    base = re.sub(r"-mega(?:-[xyz])?$", "", base, flags=re.I)
+    if base and base != raw:
+        keys.append(_dex_key(base))
 
     for key in keys:
         if key in dex:

@@ -27,8 +27,11 @@ function spriteSlug(name) {
   let s = String(name || "").trim().toLowerCase();
   s = s.replace(/^mega\s+/, "");
   s = s.replace(/\s+mega\s*([xyz])?$/, (_, xyz) => "-mega" + (xyz || ""));
+  // "Tatsugiri Droopy Form" → tatsugiri-droopy (Showdown has no -form sprite)
+  s = s.replace(/\s+form\s*$/, "");
   s = s.replace(/['.]/g, "");
   s = s.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  s = s.replace(/-form$/, "");
   s = s.replace(/-mega-([xyz])$/, "-mega$1");
   s = s.replace(/-rapid-strike$/, "-rapidstrike");
   s = s.replace(/-dawn-wings$/, "-dawnwings");
@@ -336,6 +339,9 @@ function render(data) {
         bg = `background: linear-gradient(135deg, ${colors[0]} 0%, ${colors[0]} 42%, ${colors[1]} 58%, ${colors[1]} 100%);`;
       } else if (colors.length === 1) {
         bg = `background: ${colors[0]};`;
+      } else {
+        // No types resolved: keep text readable instead of white-on-white.
+        bg = "background: #3a3a3a;";
       }
       const typePills = (slot.types || [])
         .map((t, i) => {
